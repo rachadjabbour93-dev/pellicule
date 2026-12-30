@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pellicule — Soirée</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 1.25rem 1rem 3rem;
+      background: #fafafa;
+      color: #111;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.25rem;
+    }
+    h1 { font-size: 1.5rem; margin: 0; }
+    .qr-toggle {
+      background: #eee;
+      color: #111;
+      border: none;
+      padding: 0.5rem 0.9rem;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    #qr-panel {
+      display: none;
+      background: white;
+      padding: 1.25rem;
+      border-radius: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+      text-align: center;
+      margin-bottom: 1.5rem;
+    }
+    #qr-panel.open { display: block; }
+    #qrcode {
+      display: flex;
+      justify-content: center;
+      margin: 0.75rem 0;
+    }
+    .qr-url {
+      font-size: 0.8rem;
+      color: #666;
+      word-break: break-all;
+    }
+
+    .upload-box {
+      background: white;
+      padding: 1.25rem;
+      border-radius: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+      margin-bottom: 1.75rem;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 0.85rem;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      font-size: 1rem;
+    }
+    /* Bouton caméra / galerie très accessible sur mobile */
+    .file-label {
+      display: block;
+      text-align: center;
+      background: #f0f0f0;
+      border: 2px dashed #ccc;
+      padding: 1.1rem;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 1.05rem;
+      cursor: pointer;
+    }
+    input[type="file"] { display: none; }
+    button[type="submit"] {
+      width: 100%;
+      background: #111;
+      color: white;
+      border: none;
+      padding: 1rem;
+      border-radius: 10px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:disabled { background: #999; cursor: not-allowed; }
+    #status { font-size: 0.95rem; text-align: center; color: #444; }
+
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.75rem;
+    }
+    @media (min-width: 600px) {
+      .gallery { grid-template-columns: repeat(3, 1fr); }
+    }
+    .card {
+      background: white;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+    }
+    .card img {
+      width: 100%;
+      height: 180px;
+      object-fit: cover;
+      display: block;
+    }
+    .card-info {
+      padding: 0.5rem 0.65rem;
+      font-size: 0.8rem;
+      color: #555;
+      display: flex;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>📸 Pellicule</h1>
+    <button type="button" class="qr-toggle" id="qr-btn">📱 QR Code</button>
+  </header>
+
+  <div id="qr-panel">
+    <strong>Scannez pour ajouter vos photos</strong>
+    <div id="qrcode"></div>
+    <div class="qr-url" id="qr-url"></div>
+  </div>
+
+  <form id="upload-form" class="upload-box">
+    <input type="text" id="auteur" placeholder="Votre prénom (optionnel)" />
+    <label for="photo-input" class="file-label" id="file-label">
+      📷 Prendre ou choisir une photo
+    </label>
+    <input type="file" id="photo-input" accept="image/*" required />
+    <button type="submit" id="submit-btn">Envoyer dans la galerie</button>
+    <div id="status"></div>
+  </form>
+
+  <div id="gallery" class="gallery"></div>
+
+  <script>
+    // ⚠️ REMPLACEZ CES DEUX VALEURS PAR LES VÔTRES
+    const SUPABASE_URL = 'https://ywhcdqisyexexejshfop.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_ABz4KJUBxdqb-VFujox6-Q_ZVfR1ZbS';
+
+    const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    const BUCKET_NAME = 'pellicule-photos';
+    const SOIREE_ID = 'soiree-demo';
+
+    // Gestion du QR Code
+    const qrBtn = document.getElementById('qr-btn');
+    const qrPanel = document.getElementById('qr-panel');
+    const currentUrl = window.location.href;
+    document.getElementById('qr-url').textContent = currentUrl;
+
+    new QRCode(document.getElementById('qrcode'), {
+      text: currentUrl,
+      width: 180,
+      height: 180
+    });
+
+    qrBtn.addEventListener('click', () => {
+      qrPanel.classList.toggle('open');
+    });
+
+    // Affichage du nom du fichier sélectionné
+    const fileInput = document.getElementById('photo-input');
+    const fileLabel = document.getElementById('file-label');
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files.length > 0) {
+        fileLabel.textContent = "✅ " + fileInput.files[0].name;
+      }
+    });
+
+    const form = document.getElementById('upload-form');
+    const auteurInput = document.getElementById('auteur');
+    const submitBtn = document.getElementById('submit-btn');
+    const statusDiv = document.getElementById('status');
+    const galleryDiv = document.getElementById('gallery');
+
+    async function chargerGalerie() {
+      const { data, error } = await supabaseClient
+        .from('photos')
+        .select('*')
+        .eq('soiree', SOIREE_ID)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        statusDiv.textContent = "Erreur chargement : " + error.message;
+        return;
+      }
+
+      galleryDiv.innerHTML = '';
+      data.forEach(photo => {
+        const { data: urlData } = supabaseClient
+          .storage
+          .from(BUCKET_NAME)
+          .getPublicUrl(photo.storage_path);
+
+        const heure = new Date(photo.created_at).toLocaleTimeString('fr-FR', {
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <img src="${urlData.publicUrl}" alt="Photo" loading="lazy" />
+          <div class="card-info">
+            <strong>${photo.auteur || 'Invité'}</strong>
+            <span>${heure}</span>
+          </div>
+        `;
+        galleryDiv.appendChild(card);
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      if (file.size > 5 * 1024 * 1024) {
+        statusDiv.textContent = "❌ Photo trop lourde (max 5 Mo).";
+        return;
+      }
+
+      submitBtn.disabled = true;
+      statusDiv.textContent = "⏳ Envoi en cours...";
+
+      try {
+        const ext = file.name.split('.').pop();
+        const fileName = `${SOIREE_ID}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
+
+        const { error: uploadError } = await supabaseClient
+          .storage
+          .from(BUCKET_NAME)
+          .upload(fileName, file);
+
+        if (uploadError) throw uploadError;
+
+        const { error: dbError } = await supabaseClient
+          .from('photos')
+          .insert([{
+            soiree: SOIREE_ID,
+            auteur: auteurInput.value.trim() || 'Invité',
+            storage_path: fileName
+          }]);
+
+        if (dbError) throw dbError;
+
+        statusDiv.textContent = "✅ Photo envoyée !";
+        fileInput.value = '';
+        fileLabel.textContent = "📷 Prendre ou choisir une photo";
+        await chargerGalerie();
+      } catch (err) {
+        statusDiv.textContent = "❌ Erreur : " + err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    chargerGalerie();
+  </script>
+</body>
+</html>

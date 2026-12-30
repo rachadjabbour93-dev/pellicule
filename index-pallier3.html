@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pellicule — Soirée protégée</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 1.25rem 1rem 3rem;
+      background: #fafafa;
+      color: #111;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1.25rem;
+    }
+    h1 { font-size: 1.4rem; margin: 0; }
+    .nav-btns { display: flex; gap: 0.5rem; }
+    .pill-btn {
+      background: #eee;
+      color: #111;
+      border: none;
+      padding: 0.5rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .panel {
+      display: none;
+      background: white;
+      padding: 1.25rem;
+      border-radius: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+      margin-bottom: 1.25rem;
+    }
+    .panel.open { display: block; }
+    #qrcode { display: flex; justify-content: center; margin: 0.75rem 0; }
+    .qr-url { font-size: 0.75rem; color: #666; word-break: break-all; text-align: center; }
+
+    .box {
+      background: white;
+      padding: 1.25rem;
+      border-radius: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+      margin-bottom: 1.5rem;
+    }
+    input[type="text"], input[type="email"], input[type="password"] {
+      width: 100%;
+      padding: 0.8rem;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      font-size: 1rem;
+    }
+    .file-label {
+      display: block;
+      text-align: center;
+      background: #f0f0f0;
+      border: 2px dashed #ccc;
+      padding: 1rem;
+      border-radius: 10px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    input[type="file"] { display: none; }
+    .primary-btn {
+      width: 100%;
+      background: #111;
+      color: white;
+      border: none;
+      padding: 0.95rem;
+      border-radius: 10px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .primary-btn:disabled { background: #999; }
+    .row-btns { display: flex; gap: 0.5rem; }
+    #status, #auth-status { font-size: 0.9rem; text-align: center; color: #444; }
+
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.75rem;
+    }
+    @media (min-width: 600px) { .gallery { grid-template-columns: repeat(3, 1fr); } }
+    .card {
+      position: relative;
+      background: white;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+    }
+    .card img { width: 100%; height: 180px; object-fit: cover; display: block; }
+    .card-info {
+      padding: 0.5rem 0.65rem;
+      font-size: 0.8rem;
+      color: #555;
+      display: flex;
+      justify-content: space-between;
+    }
+    .delete-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      background: rgba(220, 38, 38, 0.9);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      padding: 0.3rem 0.55rem;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>📸 Pellicule</h1>
+    <div class="nav-btns" id="top-nav">
+      <button type="button" class="pill-btn" id="qr-btn">📱 QR Code</button>
+      <button type="button" class="pill-btn" id="admin-btn">🔑 Organisateur</button>
+      <button type="button" class="pill-btn" id="leave-btn">🚪 Changer de soirée</button>
+    </div>
+  </header>
+
+  <!-- Écran 1 : Saisie du code de soirée (si absent de l'URL) -->
+  <div id="gate-box" class="box">
+    <strong>🔒 Soirée protégée</strong>
+    <p style="margin:0; font-size:0.9rem; color:#555;">Entrez le code de la soirée pour accéder à la galerie.</p>
+    <input type="text" id="code-input" placeholder="Ex: SOIREE2026" />
+    <button type="button" class="primary-btn" id="enter-btn">Entrer dans la soirée</button>
+  </div>
+
+  <!-- Écran 2 : Contenu de la soirée -->
+  <div id="party-view" class="hidden">
+    
+    <!-- Panneau QR Code -->
+    <div id="qr-panel" class="panel" style="text-align:center;">
+      <strong>Scannez pour rejoindre la soirée</strong>
+      <div id="qrcode"></div>
+      <div class="qr-url" id="qr-url"></div>
+    </div>
+
+    <!-- Panneau Connexion Organisateur -->
+    <div id="admin-panel" class="panel">
+      <div id="logged-out-view" style="display:flex; flex-direction:column; gap:0.75rem;">
+        <strong>Espace Organisateur (modération)</strong>
+        <input type="email" id="admin-email" placeholder="Email organisateur" />
+        <input type="password" id="admin-pass" placeholder="Mot de passe (6 car. min)" />
+        <div class="row-btns">
+          <button type="button" class="primary-btn" id="login-btn">Se connecter</button>
+          <button type="button" class="primary-btn" style="background:#555;" id="signup-btn">Créer le compte</button>
+        </div>
+      </div>
+      <div id="logged-in-view" class="hidden" style="display:flex; justify-content:space-between; align-items:center;">
+        <span id="admin-label" style="font-size:0.9rem; font-weight:600;"></span>
+        <button type="button" class="pill-btn" id="logout-btn">Déconnexion</button>
+      </div>
+      <div id="auth-status" style="margin-top:0.5rem;"></div>
+    </div>
+
+    <!-- Formulaire d'envoi invité -->
+    <form id="upload-form" class="box">
+      <input type="text" id="auteur" placeholder="Votre prénom (optionnel)" />
+      <label for="photo-input" class="file-label" id="file-label">📷 Prendre ou choisir une photo</label>
+      <input type="file" id="photo-input" accept="image/*" required />
+      <button type="submit" class="primary-btn" id="submit-btn">Envoyer dans la galerie</button>
+      <div id="status"></div>
+    </form>
+
+    <div id="gallery" class="gallery"></div>
+  </div>
+
+  <script>
+    // ⚠️ REMPLACEZ CES DEUX VALEURS PAR LES VÔTRES
+    const SUPABASE_URL = 'https://ywhcdqisyexexejshfop.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_ABz4KJUBxdqb-VFujox6-Q_ZVfR1ZbS';
+    const BUCKET_NAME = 'pellicule-photos';
+
+    let supabaseClient = null;
+    let currentCode = new URLSearchParams(window.location.search).get('code') || '';
+    let currentUser = null;
+
+    const gateBox = document.getElementById('gate-box');
+    const partyView = document.getElementById('party-view');
+    const topNav = document.getElementById('top-nav');
+    const statusDiv = document.getElementById('status');
+    const galleryDiv = document.getElementById('gallery');
+
+    function initSupabaseWithCode(code) {
+      currentCode = code.trim().toLowerCase();
+      // On injecte le code de la soirée dans chaque requête vers Supabase
+      supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        global: {
+          headers: { 'x-soiree-code': currentCode }
+        }
+      });
+    }
+
+    async function entrerDansSoiree(code) {
+      if (!code.trim()) return;
+      initSupabaseWithCode(code);
+
+      // Mettre à jour l'URL sans recharger la page
+      const newUrl = `${window.location.origin}${window.location.pathname}?code=${encodeURIComponent(currentCode)}`;
+      window.history.replaceState({}, '', newUrl);
+
+      gateBox.classList.add('hidden');
+      partyView.classList.remove('hidden');
+      topNav.classList.remove('hidden');
+
+      // Générer le QR code contenant le lien + le code
+      document.getElementById('qrcode').innerHTML = '';
+      document.getElementById('qr-url').textContent = newUrl;
+      new QRCode(document.getElementById('qrcode'), { text: newUrl, width: 180, height: 180 });
+
+      // Vérifier si l'organisateur est déjà connecté
+      const { data: { session } } = await supabaseClient.auth.getSession();
+      updateAuthUI(session?.user || null);
+
+      await chargerGalerie();
+    }
+
+    function updateAuthUI(user) {
+      currentUser = user;
+      const loggedOut = document.getElementById('logged-out-view');
+      const loggedIn = document.getElementById('logged-in-view');
+      if (user) {
+        loggedOut.classList.add('hidden');
+        loggedIn.classList.remove('hidden');
+        document.getElementById('admin-label').textContent = `👑 Organisateur : ${user.email}`;
+      } else {
+        loggedOut.classList.remove('hidden');
+        loggedIn.classList.add('hidden');
+      }
+    }
+
+    async function chargerGalerie() {
+      galleryDiv.innerHTML = '';
+      const { data, error } = await supabaseClient
+        .from('photos')
+        .select('*')
+        .eq('soiree', currentCode)
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        statusDiv.textContent = "Erreur chargement : " + error.message;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        galleryDiv.innerHTML = '<p style="color:#777; grid-column:1/-1; text-align:center;">Aucune photo dans cette soirée pour le moment.</p>';
+        return;
+      }
+
+      // Bucket privé : on génère des URLs signées temporaires (valables 1h)
+      const paths = data.map(p => p.storage_path);
+      const { data: signedUrls, error: signErr } = await supabaseClient
+        .storage
+        .from(BUCKET_NAME)
+        .createSignedUrls(paths, 3600);
+
+      if (signErr) {
+        statusDiv.textContent = "Erreur accès images : " + signErr.message;
+        return;
+      }
+
+      data.forEach((photo, idx) => {
+        const imgUrl = signedUrls[idx]?.signedUrl || '';
+        const heure = new Date(photo.created_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          ${currentUser ? `<button class="delete-btn" data-id="${photo.id}" data-path="${photo.storage_path}">✕ Supprimer</button>` : ''}
+          <img src="${imgUrl}" alt="Photo" loading="lazy" />
+          <div class="card-info">
+            <strong>${photo.auteur || 'Invité'}</strong>
+            <span>${heure}</span>
+          </div>
+        `;
+        galleryDiv.appendChild(card);
+      });
+
+      // Actions de suppression (organisateur uniquement)
+      document.querySelectorAll('.delete-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          if (!confirm('Supprimer définitivement cette photo ?')) return;
+          const id = btn.dataset.id;
+          const path = btn.dataset.path;
+          await supabaseClient.storage.from(BUCKET_NAME).remove([path]);
+          await supabaseClient.from('photos').delete().eq('id', id);
+          await chargerGalerie();
+        });
+      });
+    }
+
+    // Boutons d'accès soirée
+    document.getElementById('enter-btn').addEventListener('click', () => {
+      entrerDansSoiree(document.getElementById('code-input').value);
+    });
+
+    document.getElementById('leave-btn').addEventListener('click', () => {
+      window.location.href = window.location.pathname;
+    });
+
+    document.getElementById('qr-btn').addEventListener('click', () => {
+      document.getElementById('qr-panel').classList.toggle('open');
+    });
+
+    document.getElementById('admin-btn').addEventListener('click', () => {
+      document.getElementById('admin-panel').classList.toggle('open');
+    });
+
+    // Authentification organisateur
+    const authStatus = document.getElementById('auth-status');
+    document.getElementById('signup-btn').addEventListener('click', async () => {
+      const email = document.getElementById('admin-email').value;
+      const password = document.getElementById('admin-pass').value;
+      const { data, error } = await supabaseClient.auth.signUp({ email, password });
+      if (error) { authStatus.textContent = "❌ " + error.message; return; }
+      authStatus.textContent = "✅ Compte organisateur créé et connecté !";
+      updateAuthUI(data.user);
+      await chargerGalerie();
+    });
+
+    document.getElementById('login-btn').addEventListener('click', async () => {
+      const email = document.getElementById('admin-email').value;
+      const password = document.getElementById('admin-pass').value;
+      const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) { authStatus.textContent = "❌ " + error.message; return; }
+      authStatus.textContent = "✅ Connecté !";
+      updateAuthUI(data.user);
+      await chargerGalerie();
+    });
+
+    document.getElementById('logout-btn').addEventListener('click', async () => {
+      await supabaseClient.auth.signOut();
+      updateAuthUI(null);
+      authStatus.textContent = "Déconnecté.";
+      await chargerGalerie();
+    });
+
+    // Envoi photo
+    const fileInput = document.getElementById('photo-input');
+    const fileLabel = document.getElementById('file-label');
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files.length > 0) fileLabel.textContent = "✅ " + fileInput.files[0].name;
+    });
+
+    document.getElementById('upload-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const file = fileInput.files[0];
+      if (!file) return;
+
+      const submitBtn = document.getElementById('submit-btn');
+      submitBtn.disabled = true;
+      statusDiv.textContent = "⏳ Envoi sécurisé...";
+
+      try {
+        const ext = file.name.split('.').pop();
+        // Le fichier est rangé dans un dossier au nom du code de la soirée
+        const fileName = `${currentCode}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
+
+        const { error: uploadError } = await supabaseClient.storage.from(BUCKET_NAME).upload(fileName, file);
+        if (uploadError) throw uploadError;
+
+        const { error: dbError } = await supabaseClient.from('photos').insert([{
+          soiree: currentCode,
+          auteur: document.getElementById('auteur').value.trim() || 'Invité',
+          storage_path: fileName
+        }]);
+        if (dbError) throw dbError;
+
+        statusDiv.textContent = "✅ Photo envoyée !";
+        fileInput.value = '';
+        fileLabel.textContent = "📷 Prendre ou choisir une photo";
+        await chargerGalerie();
+      } catch (err) {
+        statusDiv.textContent = "❌ Erreur : " + err.message;
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    // Démarrage
+    if (currentCode) {
+      entrerDansSoiree(currentCode);
+    } else {
+      topNav.classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
